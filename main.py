@@ -8,14 +8,16 @@ and writes the resulting JSON array to stdout with every field intact.
 
 import os
 
-ENTRY = """// JSON cleanup: keep the first record per id, sort by numeric id.
+ENTRY = """// JSON cleanup (Node 22, stdlib only): stdin JSON array in,
+// stdout JSON array out. First record per id wins; sort by numeric id.
+// Dedupe O(n); sort O(n log n).
 const fs = require('node:fs');
 
 const input = fs.readFileSync(0, 'utf8').trim();
 const records = input ? JSON.parse(input) : [];
+if (!Array.isArray(records)) throw new Error('expected a JSON array');
 
-// One pass: the Map retains the first record seen for each id;
-// later duplicates, whatever their data, are dropped.
+// One pass: Map keeps the first record per id; later duplicates drop.
 const firstById = new Map();
 for (const record of records) {
   if (!firstById.has(record.id)) {
@@ -23,23 +25,32 @@ for (const record of records) {
   }
 }
 
-// Explicit numeric comparison: negatives and large safe
-// integers order by value, never as strings.
+// Numeric comparison (not subtraction/string order), so negatives
+// and large safe integers order strictly by value.
 const cleaned = [...firstById.values()].sort((a, b) =>
   a.id < b.id ? -1 : a.id > b.id ? 1 : 0
 );
 
-// Records pass through untouched, so every field, nested
-// value, and field order is preserved in the output.
+// Records pass through untouched: fields, nesting, order preserved.
 process.stdout.write(JSON.stringify(cleaned));
 """
 
 
+def validate(entry: str) -> None:
+    """Fail loudly (not via assert, which -O strips) on a bad entry."""
+    if not entry.strip():
+        raise ValueError("entry is empty")
+    if not 1 <= len(entry) <= 1000:
+        raise ValueError(f"entry length {len(entry)} out of range 1..1000")
+    if not entry.endswith("\n"):
+        raise ValueError("entry must end with a newline")
+
+
 def main() -> None:
-    assert 1 <= len(ENTRY) <= 1000, f"entry length {len(ENTRY)} out of range"
+    validate(ENTRY)
     out_path = "/output/entry.txt"
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as fh:
+    with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(ENTRY)
 
 
